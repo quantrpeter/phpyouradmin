@@ -75,7 +75,15 @@ export default function LoginPage() {
               <label className="mb-1 block text-xs font-medium text-[var(--muted)]">
                 Port
               </label>
-              <input className="input" value={form.port} onChange={update("port")} />
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                className="input"
+                value={form.port}
+                onChange={update("port")}
+                required
+              />
             </div>
           </div>
 

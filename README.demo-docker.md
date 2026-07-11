@@ -19,7 +19,11 @@ Password: demo
 Default database: demo
 ```
 
-The MySQL service is also exposed on the Docker host as `localhost:3309`.
+The MySQL service is also exposed on the Docker host as `localhost:33309`
+(for desktop clients or a locally-run backend). To reach that published port
+from the login form while the app runs in Docker, use host
+`host.docker.internal` with port `33309` — inside the app container,
+`127.0.0.1:33309` does not exist.
 
 ## Demo MySQL Permissions
 

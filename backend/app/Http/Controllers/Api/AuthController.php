@@ -50,7 +50,7 @@ class AuthController extends Controller
             $credentials['username'],
         ]));
 
-        if (RateLimiter::tooManyAttempts($failureKey, 5)) {
+        if (RateLimiter::tooManyAttempts($failureKey, 50)) {
             return response()->json([
                 'message' => 'Too many failed connection attempts. Try again in '.RateLimiter::availableIn($failureKey).' seconds.',
             ], 429);

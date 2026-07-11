@@ -32,8 +32,8 @@ class AppServiceProvider extends ServiceProvider
             $target = strtolower((string) $request->input('host')).'|'.(string) $request->input('username');
 
             return [
-                Limit::perMinute(5)->by('connect:ip:'.$request->ip()),
-                Limit::perMinute(3)->by('connect:target:'.sha1($request->ip().'|'.$target)),
+                Limit::perMinute(50)->by('connect:ip:'.$request->ip()),
+                Limit::perMinute(30)->by('connect:target:'.sha1($request->ip().'|'.$target)),
             ];
         });
     }
