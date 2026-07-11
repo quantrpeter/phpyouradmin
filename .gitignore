@@ -1,0 +1,21 @@
+# Root-level ignores (each app also has its own .gitignore)
+.DS_Store
+
+# Backend
+/backend/vendor
+/backend/.env
+/backend/storage/*.key
+
+# Frontend
+/frontend/node_modules
+/frontend/.next
+/frontend/out
+/frontend/.env.local
+
+# Frontend statically exported into the backend (npm run embed):
+# ignore everything in backend/public except Laravel's own files.
+/backend/public/*
+!/backend/public/index.php
+!/backend/public/robots.txt
+!/backend/public/favicon.ico
+!/backend/public/.htaccess

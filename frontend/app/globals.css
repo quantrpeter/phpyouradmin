@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/* Dark is the default palette. The effective theme is applied by ThemeProvider
+   (and a pre-paint inline script in layout.tsx) as data-theme="dark|light" on
+   <html>, so there is no flash on load. */
+:root,
+:root[data-theme="dark"] {
+  --background: #0b0f17;
+  --surface: #111725;
+  --surface-2: #161e2e;
+  --surface-3: #404040;
+  --surface-4: #404040;
+  --border: #26324a;
+  --foreground: #e5eaf3;
+  --muted: #8b98b0;
+  --accent: #f59e0b;
+  --accent-2: #6366f1;
+  --scrollbar-thumb: #2b3853;
+  --menu-db-text: #0b0f17;
+}
+
+:root[data-theme="light"] {
+  --background: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --surface-3: #ffefe6;
+  --surface-4: #ffefe6;
+  --border: #d5dbe6;
+  --foreground: #1b2330;
+  --muted: #5b6676;
+  --accent: #b45309;
+  --accent-2: #4f46e5;
+  --scrollbar-thumb: #c2cad8;
+  --color-amber-400: #ba7100;
+  --menu-db-text: black;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Reusable component classes. In Tailwind v4 @apply only accepts real utility
+   classes, so button variants repeat the base utilities instead of @apply-ing
+   a shared .btn class. */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 bg-amber-500 text-black hover:bg-amber-400;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 border border-[var(--border)] bg-[var(--surface-2)] text-[var(--foreground)] hover:border-slate-500;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 bg-red-600 text-white hover:bg-red-500;
+  }
+  .input {
+    @apply w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted)] focus:border-amber-500;
+  }
+  .card {
+    @apply rounded-lg border border-[var(--border)] bg-[var(--surface)];
+  }
+  .tab {
+    @apply cursor-pointer border-b-2 border-transparent px-4 py-2 text-sm font-medium text-[var(--muted)] transition-colors hover:text-[var(--foreground)];
+  }
+  .tab-active {
+    @apply border-amber-500 text-[var(--foreground)];
+  }
+}
