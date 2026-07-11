@@ -1,19 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import ThemeToggle from "@/components/ThemeToggle";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
-  const [form, setForm] = useState({
-    host: "127.0.0.1",
-    port: "3306",
-    username: "root",
-    password: "",
-    database: "",
-  });
+  const searchParams = useSearchParams();
+  const [form, setForm] = useState(() => ({
+    host: searchParams.get("host") ?? "127.0.0.1",
+    port: searchParams.get("port") ?? "3306",
+    username: searchParams.get("username") ?? "root",
+    password: searchParams.get("password") ?? "",
+    database: searchParams.get("database") ?? "",
+  }));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -134,5 +135,13 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }
