@@ -1,12 +1,21 @@
 # Demo Docker Environment
 
 This stack builds the phpYourAdmin web app as `quantrpeter/phpyouradmin:1.0`
-and runs it with a bundled MySQL demo server.
+and runs it with a bundled MySQL demo server
+(`quantrpeter/phpyouradmin-mysql:1.0`, which is `mysql:8.4` with the demo seed
+SQL from `docker/mysql/init/` baked in — so a server deployment only needs the
+compose file, no extra files to copy).
+
+Note: the seed SQL runs only when MySQL initializes an empty data volume. If
+the stack ever started before the seed was in place, reset with
+`docker compose down -v` and start again.
 
 ## Run
 
 ```bash
-docker compose -f docker-compose.demo.yml up -d --build
+docker buildx build --platform linux/amd64,linux/arm64 -t quantrpeter/phpyouradmin:1.0 --push .
+cp docker-compose-prod.yml to server
+docker compose -f docker-compose-prod.yml up -d
 ```
 
 Open http://localhost:8003 and connect with:
