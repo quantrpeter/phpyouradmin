@@ -1,0 +1,15 @@
+.git
+.gitignore
+.DS_Store
+
+backend/.env
+backend/node_modules
+backend/storage/logs/*.log
+backend/vendor
+
+frontend/.env.local
+frontend/.next
+frontend/node_modules
+frontend/out
+
+image
