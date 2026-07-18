@@ -1,3 +1,4 @@
+name: phpyouradmin
 services:
   app:
     image: quantrpeter/phpyouradmin:1.0

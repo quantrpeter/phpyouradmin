@@ -44,6 +44,9 @@ Route::middleware('connection')->group(function () {
     Route::get('databases/{database}', [DatabaseController::class, 'show']);
     Route::get('databases/{database}/schema', [DatabaseController::class, 'schema']);
     Route::delete('databases/{database}', [DatabaseController::class, 'destroy']);
+    Route::post('databases/rename', [DatabaseController::class, 'rename']);
+    Route::post('databases/copy', [DatabaseController::class, 'copy']);
+    Route::post('databases/collation', [DatabaseController::class, 'alterCollation']);
 
     // Tables within a database.
     Route::post('databases/{database}/tables', [TableController::class, 'store']);
