@@ -250,6 +250,39 @@ export const api = {
     });
   },
 
+  renameDatabase(oldName: string, newName: string, adjustPrivileges: boolean) {
+    return request<{ message: string }>("/databases/rename", {
+      method: "POST",
+      body: { from: oldName, to: newName, adjustPrivileges },
+    });
+  },
+
+  copyDatabase(
+    from: string,
+    to: string,
+    options: {
+      structure: boolean;
+      data: boolean;
+      createDb: boolean;
+      drop: boolean;
+      autoIncrement: boolean;
+      constraints: boolean;
+      adjustPrivileges: boolean;
+    },
+  ) {
+    return request<{ message: string }>("/databases/copy", {
+      method: "POST",
+      body: { from, to, ...options },
+    });
+  },
+
+  alterDatabaseCollation(name: string, collation: string, changeAllTables: boolean) {
+    return request<{ message: string }>("/databases/collation", {
+      method: "POST",
+      body: { database: name, collation, changeAllTables },
+    });
+  },
+
   createTable(database: string, input: { name: string; engine?: string; columns: NewColumn[] }) {
     return request<{ message: string }>(
       `/databases/${encodeURIComponent(database)}/tables`,

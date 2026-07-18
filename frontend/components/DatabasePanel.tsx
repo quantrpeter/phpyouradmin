@@ -14,14 +14,14 @@ interface Props {
   onRefresh: () => void;
 }
 
-type Tab = "tables" | "diagram" | "sql";
+type Tab = "tables" | "diagram" | "sql" | "operations";
 
 const TAB_KEY = "database-tab";
 
 function readTab(): Tab {
   if (typeof window === "undefined") return "tables";
   const stored = sessionStorage.getItem(TAB_KEY);
-  return stored === "diagram" || stored === "sql" ? stored : "tables";
+  return stored === "diagram" || stored === "sql" || stored === "operations" ? (stored as Tab) : "tables";
 }
 
 export default function DatabasePanel({ database, onSelect, onRefresh }: Props) {
@@ -146,6 +146,12 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
         >
           SQL
         </button>
+        <button
+          className={`tab ${tab === "operations" ? "tab-active" : ""}`}
+          onClick={() => setTab("operations")}
+        >
+          Operations
+        </button>
       </div>
 
       {error && (
@@ -157,6 +163,15 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
       {tab === "diagram" && <ERDiagram database={database} />}
 
       {tab === "sql" && <SqlConsole database={database} />}
+
+      {tab === "operations" && (
+        <DatabaseOperations
+          database={database}
+          currentCollation={data?.collation ?? null}
+          onRefresh={onRefresh}
+          onSelect={onSelect}
+        />
+      )}
 
       {tab === "tables" && showCreate && (
         <CreateTableForm onSubmit={createTable} onCancel={() => setShowCreate(false)} />
@@ -223,6 +238,243 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+interface DatabaseOperationsProps {
+  database: string;
+  currentCollation: string | null;
+  onRefresh: () => void;
+  onSelect: (s: Selection) => void;
+}
+
+function DatabaseOperations({ database, currentCollation, onRefresh, onSelect }: DatabaseOperationsProps) {
+  const [renameTo, setRenameTo] = useState("");
+  const [adjustPrivsRename, setAdjustPrivsRename] = useState(true);
+
+  const [copyTo, setCopyTo] = useState("");
+  const [copyStructure, setCopyStructure] = useState(true);
+  const [copyData, setCopyData] = useState(true);
+  const [copyCreateDb, setCopyCreateDb] = useState(true);
+  const [copyDrop, setCopyDrop] = useState(false);
+  const [copyAutoInc, setCopyAutoInc] = useState(true);
+  const [copyConstraints, setCopyConstraints] = useState(true);
+  const [copyAdjustPrivs, setCopyAdjustPrivs] = useState(true);
+  const [copySwitch, setCopySwitch] = useState(false);
+
+  const [newCollation, setNewCollation] = useState(currentCollation ?? "utf8mb4_unicode_ci");
+  const [changeAllTables, setChangeAllTables] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function doRename() {
+    const target = renameTo.trim();
+    if (!target || target === database) return;
+    if (!confirm(`Rename database "${database}" to "${target}"?`)) return;
+    setBusy(true); setMsg(null); setErr(null);
+    try {
+      await api.renameDatabase(database, target, adjustPrivsRename);
+      setMsg(`Renamed to "${target}".`);
+      onRefresh();
+      onSelect({ view: "database", database: target });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Rename failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doCopy() {
+    const target = copyTo.trim();
+    if (!target) return;
+    if (!confirm(`Copy database "${database}" to "${target}"?`)) return;
+    setBusy(true); setMsg(null); setErr(null);
+    try {
+      await api.copyDatabase(database, target, {
+        structure: copyStructure,
+        data: copyData,
+        createDb: copyCreateDb,
+        drop: copyDrop,
+        autoIncrement: copyAutoInc,
+        constraints: copyConstraints,
+        adjustPrivileges: copyAdjustPrivs,
+      });
+      setMsg(`Copied to "${target}".`);
+      onRefresh();
+      if (copySwitch) onSelect({ view: "database", database: target });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Copy failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doCollation() {
+    if (!newCollation || newCollation === currentCollation) return;
+    if (!confirm(`Change collation of "${database}" to ${newCollation}${changeAllTables ? " (and all tables)" : ""}?`)) return;
+    setBusy(true); setMsg(null); setErr(null);
+    try {
+      await api.alterDatabaseCollation(database, newCollation, changeAllTables);
+      setMsg("Collation updated.");
+      onRefresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Collation change failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doDrop() {
+    if (!confirm(`Drop database "${database}"? This cannot be undone.`)) return;
+    setBusy(true); setMsg(null); setErr(null);
+    try {
+      await api.dropDatabase(database);
+      onRefresh();
+      onSelect({ view: "server" });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Drop failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {msg && (
+        <div className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-300">
+          {msg}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          {err}
+        </div>
+      )}
+
+      {/* Rename database */}
+      <div className="card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <span>✏️</span> Rename database to
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <input
+            className="input w-64"
+            placeholder="new_database_name"
+            value={renameTo}
+            onChange={(e) => setRenameTo(e.target.value)}
+            disabled={busy}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={adjustPrivsRename}
+              onChange={(e) => setAdjustPrivsRename(e.target.checked)}
+            />
+            Adjust privileges
+          </label>
+          <button className="btn-secondary" disabled={busy || !renameTo.trim()} onClick={doRename}>
+            Go
+          </button>
+        </div>
+      </div>
+
+      {/* Remove database */}
+      <div className="card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium text-red-300">
+          <span>🗑️</span> Remove database
+        </div>
+        <p className="mb-2 text-xs text-[var(--muted)]">
+          Drop the database (DROP)
+        </p>
+        <button className="btn-danger" disabled={busy} onClick={doDrop}>
+          Drop database
+        </button>
+      </div>
+
+      {/* Copy database */}
+      <div className="card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <span>📋</span> Copy database to
+        </div>
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <input
+            className="input w-64"
+            placeholder="target_database_name"
+            value={copyTo}
+            onChange={(e) => setCopyTo(e.target.value)}
+            disabled={busy}
+          />
+          <button className="btn-secondary" disabled={busy || !copyTo.trim()} onClick={doCopy}>
+            Go
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
+          <label className="flex items-center gap-2">
+            <input type="radio" name="copyMode" checked={copyStructure && !copyData} onChange={() => { setCopyStructure(true); setCopyData(false); }} /> Structure only
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="copyMode" checked={copyStructure && copyData} onChange={() => { setCopyStructure(true); setCopyData(true); }} /> Structure and data
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="copyMode" checked={!copyStructure && copyData} onChange={() => { setCopyStructure(false); setCopyData(true); }} /> Data only
+          </label>
+
+          <label className="mt-2 flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copyCreateDb} onChange={(e) => setCopyCreateDb(e.target.checked)} /> CREATE DATABASE before copying
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copyDrop} onChange={(e) => setCopyDrop(e.target.checked)} /> Add DROP TABLE / DROP VIEW
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copyAutoInc} onChange={(e) => setCopyAutoInc(e.target.checked)} /> Add AUTO_INCREMENT value
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copyConstraints} onChange={(e) => setCopyConstraints(e.target.checked)} /> Add constraints
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copyAdjustPrivs} onChange={(e) => setCopyAdjustPrivs(e.target.checked)} /> Adjust privileges
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={copySwitch} onChange={(e) => setCopySwitch(e.target.checked)} /> Switch to copied database
+          </label>
+        </div>
+      </div>
+
+      {/* Collation */}
+      <div className="card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <span>🔤</span> Collation
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <select
+            className="input w-64"
+            value={newCollation}
+            onChange={(e) => setNewCollation(e.target.value)}
+            disabled={busy}
+          >
+            <option value="utf8mb4_unicode_ci">utf8mb4_unicode_ci</option>
+            <option value="utf8mb4_general_ci">utf8mb4_general_ci</option>
+            <option value="utf8mb4_0900_ai_ci">utf8mb4_0900_ai_ci</option>
+            <option value="latin1_swedish_ci">latin1_swedish_ci</option>
+            <option value="utf8_general_ci">utf8_general_ci</option>
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={changeAllTables}
+              onChange={(e) => setChangeAllTables(e.target.checked)}
+            />
+            Change all tables collations
+          </label>
+          <button className="btn-secondary" disabled={busy || !newCollation || newCollation === currentCollation} onClick={doCollation}>
+            Go
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

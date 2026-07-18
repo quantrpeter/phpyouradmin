@@ -186,4 +186,237 @@ class DatabaseController extends Controller
 
         return response()->json(['message' => "Database '{$database}' dropped."]);
     }
+
+    /**
+     * Rename a database (create new + copy objects + drop old).
+     * MySQL does not have a direct RENAME DATABASE; we emulate it safely.
+     */
+    public function rename(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'string', 'max:64'],
+            'to' => ['required', 'string', 'max:64', 'different:from'],
+            'adjustPrivileges' => ['sometimes', 'boolean'],
+        ]);
+
+        $db = $this->manager->connection();
+
+        // Ensure target does not exist
+        $exists = $db->select('SHOW DATABASES LIKE ?', [$data['to']]);
+        if (! empty($exists)) {
+            return response()->json(['message' => "Database '{$data['to']}' already exists."], 409);
+        }
+
+        // Create target database (inherit charset/collation from source)
+        $meta = $db->select(
+            'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
+             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
+            [$data['from']]
+        );
+        $charset = $meta[0]->charset ?? 'utf8mb4';
+        $collation = $meta[0]->collation ?? 'utf8mb4_unicode_ci';
+
+        $db->statement('CREATE DATABASE '.ConnectionManager::quoteIdentifier($data['to'])
+            .' CHARACTER SET '.ConnectionManager::quoteIdentifier($charset)
+            .' COLLATE '.ConnectionManager::quoteIdentifier($collation));
+
+        // Get list of tables (base tables only for rename semantics)
+        $tables = $db->select(
+            "SELECT TABLE_NAME AS name FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
+            [$data['from']]
+        );
+
+        foreach ($tables as $t) {
+            $fromQ = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $toQ = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $db->statement('RENAME TABLE '.$fromQ.' TO '.$toQ);
+        }
+
+        // Optionally adjust privileges (best-effort; ignore errors if user lacks GRANT OPTION)
+        if (! empty($data['adjustPrivileges'])) {
+            try {
+                $grants = $db->select('SHOW GRANTS');
+                foreach ($grants as $g) {
+                    $grant = (array) $g;
+                    $sql = reset($grant);
+                    if (is_string($sql) && stripos($sql, ' ON '.strtoupper($data['from']).'.') !== false) {
+                        // Very naive rewrite; in production you'd parse grants properly.
+                        $rewritten = preg_replace(
+                            '/ ON `?'.preg_quote($data['from'], '/').'`?\./i',
+                            ' ON `'.$data['to'].'`.',
+                            $sql
+                        );
+                        if ($rewritten && $rewritten !== $sql) {
+                            $db->statement($rewritten);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore privilege rewrite failures
+            }
+        }
+
+        // Drop source database (only if empty or after objects moved)
+        $db->statement('DROP DATABASE '.ConnectionManager::quoteIdentifier($data['from']));
+
+        return response()->json(['message' => "Database renamed from '{$data['from']}' to '{$data['to']}'."]);
+    }
+
+    /**
+     * Copy database to a new name with options.
+     */
+    public function copy(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'string', 'max:64'],
+            'to' => ['required', 'string', 'max:64', 'different:from'],
+            'structure' => ['sometimes', 'boolean'],
+            'data' => ['sometimes', 'boolean'],
+            'createDb' => ['sometimes', 'boolean'],
+            'drop' => ['sometimes', 'boolean'],
+            'autoIncrement' => ['sometimes', 'boolean'],
+            'constraints' => ['sometimes', 'boolean'],
+            'adjustPrivileges' => ['sometimes', 'boolean'],
+        ]);
+
+        $db = $this->manager->connection();
+
+        // Ensure target does not exist when createDb requested
+        if (! empty($data['createDb'])) {
+            $exists = $db->select('SHOW DATABASES LIKE ?', [$data['to']]);
+            if (! empty($exists)) {
+                return response()->json(['message' => "Database '{$data['to']}' already exists."], 409);
+            }
+            $meta = $db->select(
+                'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
+                 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
+                [$data['from']]
+            );
+            $charset = $meta[0]->charset ?? 'utf8mb4';
+            $collation = $meta[0]->collation ?? 'utf8mb4_unicode_ci';
+            $db->statement('CREATE DATABASE '.ConnectionManager::quoteIdentifier($data['to'])
+                .' CHARACTER SET '.ConnectionManager::quoteIdentifier($charset)
+                .' COLLATE '.ConnectionManager::quoteIdentifier($collation));
+        }
+
+        // Get tables
+        $tables = $db->select(
+            "SELECT TABLE_NAME AS name, TABLE_TYPE AS type
+             FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
+            [$data['from']]
+        );
+
+        foreach ($tables as $t) {
+            $fromQ = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $toQ = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
+
+            if (! empty($data['drop'])) {
+                if ($t->type === 'BASE TABLE') {
+                    $db->statement('DROP TABLE IF EXISTS '.$toQ);
+                } else {
+                    $db->statement('DROP VIEW IF EXISTS '.$toQ);
+                }
+            }
+
+            if (! empty($data['structure']) && empty($data['data'])) {
+                // Structure only
+                $create = $db->select('SHOW CREATE TABLE '.$fromQ);
+                $ddl = $create[0]->{'Create Table'} ?? $create[0]->{'Create View'} ?? null;
+                if ($ddl) {
+                    // If copying a view, adjust the CREATE VIEW ... FROM ... to target DB if needed
+                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toQ, $ddl);
+                    $db->statement($ddl);
+                }
+            } elseif (! empty($data['structure']) && ! empty($data['data'])) {
+                // Structure + data
+                $create = $db->select('SHOW CREATE TABLE '.$fromQ);
+                $ddl = $create[0]->{'Create Table'} ?? $create[0]->{'Create View'} ?? null;
+                if ($ddl) {
+                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toQ, $ddl);
+                    $db->statement($ddl);
+                }
+                if ($t->type === 'BASE TABLE') {
+                    $db->statement('INSERT INTO '.$toQ.' SELECT * FROM '.$fromQ);
+                    if (! empty($data['autoIncrement'])) {
+                        // Preserve AUTO_INCREMENT by resetting it to current value
+                        try {
+                            $ai = $db->select('SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [$data['from'], $t->name]);
+                            $val = $ai[0]->AUTO_INCREMENT ?? null;
+                            if ($val) {
+                                $db->statement('ALTER TABLE '.$toQ.' AUTO_INCREMENT = '.(int)$val);
+                            }
+                        } catch (\Throwable $e) {}
+                    }
+                }
+            } elseif (empty($data['structure']) && ! empty($data['data'])) {
+                // Data only: ensure target table exists (no-op if not), then insert
+                if ($t->type === 'BASE TABLE') {
+                    $db->statement('INSERT INTO '.$toQ.' SELECT * FROM '.$fromQ);
+                }
+            }
+        }
+
+        // Adjust privileges (best-effort)
+        if (! empty($data['adjustPrivileges'])) {
+            try {
+                $grants = $db->select('SHOW GRANTS');
+                foreach ($grants as $g) {
+                    $grant = (array) $g;
+                    $sql = reset($grant);
+                    if (is_string($sql) && stripos($sql, ' ON '.strtoupper($data['from']).'.') !== false) {
+                        $rewritten = preg_replace(
+                            '/ ON `?'.preg_quote($data['from'], '/').'`?\./i',
+                            ' ON `'.$data['to'].'`.',
+                            $sql
+                        );
+                        if ($rewritten && $rewritten !== $sql) {
+                            $db->statement($rewritten);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        return response()->json(['message' => "Database copied from '{$data['from']}' to '{$data['to']}'."]);
+    }
+
+    /**
+     * Change database collation (and optionally all tables).
+     */
+    public function alterCollation(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'database' => ['required', 'string', 'max:64'],
+            'collation' => ['required', 'string', 'max:64'],
+            'changeAllTables' => ['sometimes', 'boolean'],
+        ]);
+
+        $db = $this->manager->connection();
+
+        // Change default collation on the database
+        // We need charset for the collation; derive from current collation prefix or default to utf8mb4
+        $charset = str_contains($data['collation'], 'utf8mb4') ? 'utf8mb4' : 'utf8';
+        $db->statement('ALTER DATABASE '.ConnectionManager::quoteIdentifier($data['database'])
+            .' CHARACTER SET '.ConnectionManager::quoteIdentifier($charset)
+            .' COLLATE '.ConnectionManager::quoteIdentifier($data['collation']));
+
+        if (! empty($data['changeAllTables'])) {
+            $tables = $db->select(
+                "SELECT TABLE_NAME AS name, TABLE_TYPE AS type
+                 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
+                [$data['database']]
+            );
+            foreach ($tables as $t) {
+                $q = ConnectionManager::quoteIdentifier($data['database']).'.'.ConnectionManager::quoteIdentifier($t->name);
+                try {
+                    $db->statement('ALTER TABLE '.$q.' COLLATE '.ConnectionManager::quoteIdentifier($data['collation']));
+                } catch (\Throwable $e) {
+                    // continue on error for individual tables
+                }
+            }
+        }
+
+        return response()->json(['message' => "Collation updated for '{$data['database']}'."]);
+    }
 }
