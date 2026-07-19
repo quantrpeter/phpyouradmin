@@ -33,8 +33,10 @@ class DatabaseController extends Controller
     {
         $db = $this->manager->connection();
 
+        $dbQ = $db->getPdo()->quote($database);
+
         $tables = $db->select(
-            'SELECT TABLE_NAME AS name,
+            "SELECT TABLE_NAME AS name,
                     TABLE_TYPE AS type,
                     ENGINE AS engine,
                     TABLE_ROWS AS `rows`,
@@ -42,15 +44,13 @@ class DatabaseController extends Controller
                     COALESCE(DATA_LENGTH + INDEX_LENGTH, 0) AS size,
                     TABLE_COMMENT AS comment
              FROM information_schema.TABLES
-             WHERE TABLE_SCHEMA = ?
-             ORDER BY TABLE_NAME',
-            [$database]
+             WHERE TABLE_SCHEMA = $dbQ
+             ORDER BY TABLE_NAME"
         );
 
         $meta = $db->select(
-            'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
-             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
-            [$database]
+            "SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
+             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $dbQ"
         );
 
         return response()->json([
@@ -77,25 +77,25 @@ class DatabaseController extends Controller
     {
         $db = $this->manager->connection($database);
 
+        $dbQ = $db->getPdo()->quote($database);
+
         $tableRows = $db->select(
             "SELECT TABLE_NAME AS name
              FROM information_schema.TABLES
-             WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'
-             ORDER BY TABLE_NAME",
-            [$database]
+             WHERE TABLE_SCHEMA = $dbQ AND TABLE_TYPE = 'BASE TABLE'
+             ORDER BY TABLE_NAME"
         );
 
         $columnRows = $db->select(
-            'SELECT TABLE_NAME AS table_name,
+            "SELECT TABLE_NAME AS table_name,
                     COLUMN_NAME AS name,
                     COLUMN_TYPE AS type,
                     IS_NULLABLE AS nullable,
                     COLUMN_KEY AS `key`,
                     EXTRA AS extra
              FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = ?
-             ORDER BY TABLE_NAME, ORDINAL_POSITION',
-            [$database]
+             WHERE TABLE_SCHEMA = $dbQ
+             ORDER BY TABLE_NAME, ORDINAL_POSITION"
         );
 
         $columnsByTable = [];
@@ -110,16 +110,15 @@ class DatabaseController extends Controller
         }
 
         $fkRows = $db->select(
-            'SELECT CONSTRAINT_NAME AS constraint_name,
+            "SELECT CONSTRAINT_NAME AS constraint_name,
                     TABLE_NAME AS table_name,
                     COLUMN_NAME AS column_name,
                     REFERENCED_TABLE_NAME AS referenced_table,
                     REFERENCED_COLUMN_NAME AS referenced_column
              FROM information_schema.KEY_COLUMN_USAGE
-             WHERE TABLE_SCHEMA = ?
+             WHERE TABLE_SCHEMA = $dbQ
                AND REFERENCED_TABLE_NAME IS NOT NULL
-             ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION',
-            [$database]
+             ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION"
         );
 
         // Collapse multi-column foreign keys (same constraint name + table) into
@@ -202,16 +201,17 @@ class DatabaseController extends Controller
         $db = $this->manager->connection();
 
         // Ensure target does not exist
-        $exists = $db->select('SHOW DATABASES LIKE ?', [$data['to']]);
+        $toDbQ = $db->getPdo()->quote($data['to']);
+        $exists = $db->select("SHOW DATABASES LIKE $toDbQ");
         if (! empty($exists)) {
             return response()->json(['message' => "Database '{$data['to']}' already exists."], 409);
         }
 
         // Create target database (inherit charset/collation from source)
+        $fromDbQ = $db->getPdo()->quote($data['from']);
         $meta = $db->select(
-            'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
-             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
-            [$data['from']]
+            "SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
+             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $fromDbQ"
         );
         $charset = $meta[0]->charset ?? 'utf8mb4';
         $collation = $meta[0]->collation ?? 'utf8mb4_unicode_ci';
@@ -223,14 +223,13 @@ class DatabaseController extends Controller
         // Get list of tables (base tables only for rename semantics)
         $tables = $db->select(
             "SELECT TABLE_NAME AS name FROM information_schema.TABLES
-             WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
-            [$data['from']]
+             WHERE TABLE_SCHEMA = $fromDbQ AND TABLE_TYPE = 'BASE TABLE'"
         );
 
         foreach ($tables as $t) {
-            $fromQ = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
-            $toQ = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
-            $db->statement('RENAME TABLE '.$fromQ.' TO '.$toQ);
+            $fromTable = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $toTable = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $db->statement('RENAME TABLE '.$fromTable.' TO '.$toTable);
         }
 
         // Optionally adjust privileges (best-effort; ignore errors if user lacks GRANT OPTION)
@@ -240,7 +239,7 @@ class DatabaseController extends Controller
                 foreach ($grants as $g) {
                     $grant = (array) $g;
                     $sql = reset($grant);
-                    if (is_string($sql) && stripos($sql, ' ON '.strtoupper($data['from']).'.') !== false) {
+                    if (is_string($sql) && preg_match('/ ON `?'.preg_quote($data['from'], '/').'`?\./i', $sql)) {
                         // Very naive rewrite; in production you'd parse grants properly.
                         $rewritten = preg_replace(
                             '/ ON `?'.preg_quote($data['from'], '/').'`?\./i',
@@ -284,14 +283,15 @@ class DatabaseController extends Controller
 
         // Ensure target does not exist when createDb requested
         if (! empty($data['createDb'])) {
-            $exists = $db->select('SHOW DATABASES LIKE ?', [$data['to']]);
+            $toDbQ = $db->getPdo()->quote($data['to']);
+            $exists = $db->select("SHOW DATABASES LIKE $toDbQ");
             if (! empty($exists)) {
                 return response()->json(['message' => "Database '{$data['to']}' already exists."], 409);
             }
+            $fromDbQ = $db->getPdo()->quote($data['from']);
             $meta = $db->select(
-                'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
-                 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
-                [$data['from']]
+                "SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation
+                 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $fromDbQ"
             );
             $charset = $meta[0]->charset ?? 'utf8mb4';
             $collation = $meta[0]->collation ?? 'utf8mb4_unicode_ci';
@@ -301,50 +301,52 @@ class DatabaseController extends Controller
         }
 
         // Get tables
+        $fromDbQ = $db->getPdo()->quote($data['from']);
         $tables = $db->select(
             "SELECT TABLE_NAME AS name, TABLE_TYPE AS type
-             FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
-            [$data['from']]
+             FROM information_schema.TABLES WHERE TABLE_SCHEMA = $fromDbQ"
         );
 
         foreach ($tables as $t) {
-            $fromQ = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
-            $toQ = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $fromTable = ConnectionManager::quoteIdentifier($data['from']).'.'.ConnectionManager::quoteIdentifier($t->name);
+            $toTable = ConnectionManager::quoteIdentifier($data['to']).'.'.ConnectionManager::quoteIdentifier($t->name);
 
             if (! empty($data['drop'])) {
                 if ($t->type === 'BASE TABLE') {
-                    $db->statement('DROP TABLE IF EXISTS '.$toQ);
+                    $db->statement('DROP TABLE IF EXISTS '.$toTable);
                 } else {
-                    $db->statement('DROP VIEW IF EXISTS '.$toQ);
+                    $db->statement('DROP VIEW IF EXISTS '.$toTable);
                 }
             }
 
             if (! empty($data['structure']) && empty($data['data'])) {
                 // Structure only
-                $create = $db->select('SHOW CREATE TABLE '.$fromQ);
+                $create = $db->select('SHOW CREATE TABLE '.$fromTable);
                 $ddl = $create[0]->{'Create Table'} ?? $create[0]->{'Create View'} ?? null;
                 if ($ddl) {
                     // If copying a view, adjust the CREATE VIEW ... FROM ... to target DB if needed
-                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toQ, $ddl);
+                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toTable, $ddl);
                     $db->statement($ddl);
                 }
             } elseif (! empty($data['structure']) && ! empty($data['data'])) {
                 // Structure + data
-                $create = $db->select('SHOW CREATE TABLE '.$fromQ);
+                $create = $db->select('SHOW CREATE TABLE '.$fromTable);
                 $ddl = $create[0]->{'Create Table'} ?? $create[0]->{'Create View'} ?? null;
                 if ($ddl) {
-                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toQ, $ddl);
+                    $ddl = preg_replace('/CREATE (TABLE|VIEW)\s+`?'.preg_quote($t->name, '/').'`?/i', 'CREATE $1 '.$toTable, $ddl);
                     $db->statement($ddl);
                 }
                 if ($t->type === 'BASE TABLE') {
-                    $db->statement('INSERT INTO '.$toQ.' SELECT * FROM '.$fromQ);
+                    $db->statement('INSERT INTO '.$toTable.' SELECT * FROM '.$fromTable);
                     if (! empty($data['autoIncrement'])) {
                         // Preserve AUTO_INCREMENT by resetting it to current value
                         try {
-                            $ai = $db->select('SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [$data['from'], $t->name]);
+                            $fromQ2 = $db->getPdo()->quote($data['from']);
+                            $tblQ = $db->getPdo()->quote($t->name);
+                            $ai = $db->select("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = $fromQ2 AND TABLE_NAME = $tblQ");
                             $val = $ai[0]->AUTO_INCREMENT ?? null;
                             if ($val) {
-                                $db->statement('ALTER TABLE '.$toQ.' AUTO_INCREMENT = '.(int)$val);
+                                $db->statement('ALTER TABLE '.$toTable.' AUTO_INCREMENT = '.(int)$val);
                             }
                         } catch (\Throwable $e) {}
                     }
@@ -352,7 +354,7 @@ class DatabaseController extends Controller
             } elseif (empty($data['structure']) && ! empty($data['data'])) {
                 // Data only: ensure target table exists (no-op if not), then insert
                 if ($t->type === 'BASE TABLE') {
-                    $db->statement('INSERT INTO '.$toQ.' SELECT * FROM '.$fromQ);
+                    $db->statement('INSERT INTO '.$toTable.' SELECT * FROM '.$fromTable);
                 }
             }
         }
@@ -364,7 +366,7 @@ class DatabaseController extends Controller
                 foreach ($grants as $g) {
                     $grant = (array) $g;
                     $sql = reset($grant);
-                    if (is_string($sql) && stripos($sql, ' ON '.strtoupper($data['from']).'.') !== false) {
+                    if (is_string($sql) && preg_match('/ ON `?'.preg_quote($data['from'], '/').'`?\./i', $sql)) {
                         $rewritten = preg_replace(
                             '/ ON `?'.preg_quote($data['from'], '/').'`?\./i',
                             ' ON `'.$data['to'].'`.',
@@ -402,10 +404,10 @@ class DatabaseController extends Controller
             .' COLLATE '.ConnectionManager::quoteIdentifier($data['collation']));
 
         if (! empty($data['changeAllTables'])) {
+            $dbQ = $db->getPdo()->quote($data['database']);
             $tables = $db->select(
                 "SELECT TABLE_NAME AS name, TABLE_TYPE AS type
-                 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
-                [$data['database']]
+                 FROM information_schema.TABLES WHERE TABLE_SCHEMA = $dbQ AND TABLE_TYPE = 'BASE TABLE'"
             );
             foreach ($tables as $t) {
                 $q = ConnectionManager::quoteIdentifier($data['database']).'.'.ConnectionManager::quoteIdentifier($t->name);

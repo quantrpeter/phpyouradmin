@@ -76,17 +76,6 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
     }
   }
 
-  async function dropDatabase() {
-    if (!confirm(`Drop database "${database}"? This cannot be undone.`)) return;
-    try {
-      await api.dropDatabase(database);
-      onRefresh();
-      onSelect({ view: "server" });
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to drop database");
-    }
-  }
-
   return (
     <div className="p-6">
       <div className="mb-1 flex items-center justify-between">
@@ -115,9 +104,6 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
             }}
           >
             + New table
-          </button>
-          <button className="btn-danger" onClick={dropDatabase}>
-            Drop database
           </button>
         </div>
       </div>
