@@ -27,13 +27,10 @@ services:
       MYSQL_ROOT_PASSWORD: rootdemo
       MYSQL_DATABASE: demo
     volumes:
-      - mysql_demo_data:/var/lib/mysql
+      - ./mysql_demo_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 20s
-
-volumes:
-  mysql_demo_data:

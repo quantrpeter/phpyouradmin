@@ -77,6 +77,8 @@ npm install                      # if node_modules/ is missing
 npm run dev                      # dev server on :3000
 ```
 
+!!! Warning, if you have run "npm run embed", run "npm run build" before running "npm run dev"
+
 Config (`frontend/.env.local`):
 
 ```

@@ -9,6 +9,7 @@ COPY frontend/ ./
 ENV BUILD_STATIC=1
 ENV NEXT_PUBLIC_API_URL=/api
 RUN npm run build
+RUN npm run embed
 
 FROM composer:2 AS backend-vendor
 
@@ -49,7 +50,7 @@ WORKDIR /var/www/html
 
 COPY docker/apache/000-default.conf /etc/apache2/sites-available/000-default.conf
 COPY --from=backend-vendor /app/backend/ ./
-COPY --from=frontend /app/frontend/out/ ./public/
+#COPY --from=frontend /app/frontend/out/ ./public/
 COPY docker/app/entrypoint.sh /usr/local/bin/phpyouradmin-entrypoint
 
 RUN chmod +x /usr/local/bin/phpyouradmin-entrypoint \
