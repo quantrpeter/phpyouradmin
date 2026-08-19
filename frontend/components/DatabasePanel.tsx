@@ -27,8 +27,10 @@ function readTab(): Tab {
 export default function DatabasePanel({ database, onSelect, onRefresh }: Props) {
   const [data, setData] = useState<DatabaseView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [tab, setTab] = useState<Tab>(readTab);
+  const [analyzingTable, setAnalyzingTable] = useState<string | null>(null);
 
   useEffect(() => {
     sessionStorage.setItem(TAB_KEY, tab);
@@ -73,6 +75,21 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
       load();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to truncate table");
+    }
+  }
+
+  async function analyzeTable(table: string) {
+    setAnalyzingTable(table);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await api.analyzeTable(database, table);
+      await load();
+      setMessage(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to analyze table");
+    } finally {
+      setAnalyzingTable(null);
     }
   }
 
@@ -146,6 +163,12 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
         </div>
       )}
 
+      {message && (
+        <div className="mb-4 rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-500">
+          {message}
+        </div>
+      )}
+
       {tab === "diagram" && <ERDiagram database={database} />}
 
       {tab === "sql" && <SqlConsole database={database} />}
@@ -155,6 +178,10 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
           database={database}
           currentCollation={data?.collation ?? null}
           onRefresh={onRefresh}
+          onAnalyzed={async () => {
+            onRefresh();
+            await load();
+          }}
           onSelect={onSelect}
         />
       )}
@@ -198,7 +225,25 @@ export default function DatabasePanel({ database, onSelect, onRefresh }: Props) 
                       {t.name}
                     </button>
                   </td>
-                  <td className="px-4 py-2 text-right">{t.rows ?? "—"}</td>
+                  <td className="px-4 py-2 text-right">
+                    {t.type === "BASE TABLE" ? (
+                      <button
+                        type="button"
+                        className="rounded px-1 text-amber-400 underline-offset-4 hover:underline disabled:cursor-wait disabled:text-[var(--muted)]"
+                        onClick={() => analyzeTable(t.name)}
+                        disabled={analyzingTable !== null}
+                        aria-label={`Analyze ${t.name} and refresh its row estimate`}
+                        aria-busy={analyzingTable === t.name}
+                        title={`Analyze ${t.name} and refresh its row estimate`}
+                      >
+                        <span className={analyzingTable === t.name ? "animate-pulse" : ""}>
+                          {t.rows ?? "—"}
+                        </span>
+                      </button>
+                    ) : (
+                      t.rows ?? "—"
+                    )}
+                  </td>
                   <td className="px-4 py-2 text-[var(--muted)]">{t.engine ?? "—"}</td>
                   <td className="px-4 py-2 text-[var(--muted)]">{t.collation ?? "—"}</td>
                   <td className="px-4 py-2 text-right">{formatBytes(t.size)}</td>
@@ -232,10 +277,11 @@ interface DatabaseOperationsProps {
   database: string;
   currentCollation: string | null;
   onRefresh: () => void;
+  onAnalyzed: () => Promise<void>;
   onSelect: (s: Selection) => void;
 }
 
-function DatabaseOperations({ database, currentCollation, onRefresh, onSelect }: DatabaseOperationsProps) {
+function DatabaseOperations({ database, currentCollation, onRefresh, onAnalyzed, onSelect }: DatabaseOperationsProps) {
   const [renameTo, setRenameTo] = useState("");
   const [adjustPrivsRename, setAdjustPrivsRename] = useState(true);
 
@@ -327,10 +373,23 @@ function DatabaseOperations({ database, currentCollation, onRefresh, onSelect }:
     }
   }
 
+  async function doAnalyze() {
+    setBusy(true); setMsg(null); setErr(null);
+    try {
+      const result = await api.analyzeDatabase(database);
+      await onAnalyzed();
+      setMsg(result.message);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Analyze failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {msg && (
-        <div className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-300">
+        <div className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-500">
           {msg}
         </div>
       )}
@@ -339,6 +398,15 @@ function DatabaseOperations({ database, currentCollation, onRefresh, onSelect }:
           {err}
         </div>
       )}
+
+      <div className="card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <span>📊</span> Analyze tables
+        </div>
+        <button className="btn-secondary" disabled={busy} onClick={doAnalyze}>
+          Analyze all tables
+        </button>
+      </div>
 
       {/* Rename database */}
       <div className="card p-4">

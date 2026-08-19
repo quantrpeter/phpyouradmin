@@ -43,6 +43,7 @@ Route::middleware('connection')->group(function () {
     Route::post('databases', [DatabaseController::class, 'store']);
     Route::get('databases/{database}', [DatabaseController::class, 'show']);
     Route::get('databases/{database}/schema', [DatabaseController::class, 'schema']);
+    Route::post('databases/{database}/analyze', [DatabaseController::class, 'analyze']);
     Route::delete('databases/{database}', [DatabaseController::class, 'destroy']);
     Route::post('databases/rename', [DatabaseController::class, 'rename']);
     Route::post('databases/copy', [DatabaseController::class, 'copy']);
@@ -52,6 +53,7 @@ Route::middleware('connection')->group(function () {
     Route::post('databases/{database}/tables', [TableController::class, 'store']);
     Route::delete('databases/{database}/tables/{table}', [TableController::class, 'destroy']);
     Route::post('databases/{database}/tables/{table}/truncate', [TableController::class, 'truncate']);
+    Route::post('databases/{database}/tables/{table}/analyze', [TableController::class, 'analyze']);
 
     // Structure (columns + indexes).
     Route::get('databases/{database}/tables/{table}/structure', [StructureController::class, 'show']);

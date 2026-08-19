@@ -103,6 +103,18 @@ class TableController extends Controller
         return response()->json(['message' => "Table '{$table}' truncated."]);
     }
 
+    /**
+     * Refresh optimizer statistics for a table.
+     */
+    public function analyze(string $database, string $table): JsonResponse
+    {
+        $this->manager->connection($database)->statement(
+            'ANALYZE TABLE '.$this->qualified($database, $table)
+        );
+
+        return response()->json(['message' => "Table '{$table}' analyzed."]);
+    }
+
     protected function qualified(string $database, string $table): string
     {
         if ($table === '') {

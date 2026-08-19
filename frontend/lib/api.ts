@@ -233,6 +233,13 @@ export const api = {
     return request<DatabaseView>(`/databases/${encodeURIComponent(name)}`);
   },
 
+  analyzeDatabase(name: string) {
+    return request<{ message: string; tables: number }>(
+      `/databases/${encodeURIComponent(name)}/analyze`,
+      { method: "POST" },
+    );
+  },
+
   schema(name: string) {
     return request<SchemaView>(`/databases/${encodeURIComponent(name)}/schema`);
   },
@@ -300,6 +307,13 @@ export const api = {
   truncateTable(database: string, table: string) {
     return request<{ message: string }>(
       `/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/truncate`,
+      { method: "POST" },
+    );
+  },
+
+  analyzeTable(database: string, table: string) {
+    return request<{ message: string }>(
+      `/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/analyze`,
       { method: "POST" },
     );
   },

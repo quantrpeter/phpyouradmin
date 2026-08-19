@@ -70,6 +70,34 @@ class DatabaseController extends Controller
     }
 
     /**
+     * Refresh optimizer statistics for every base table in a database.
+     */
+    public function analyze(string $database): JsonResponse
+    {
+        $db = $this->manager->connection($database);
+        $tables = $db->select(
+            "SELECT TABLE_NAME AS name
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
+            [$database]
+        );
+
+        foreach ($tables as $table) {
+            $db->statement(
+                'ANALYZE TABLE '.ConnectionManager::quoteIdentifier($database)
+                .'.'.ConnectionManager::quoteIdentifier($table->name)
+            );
+        }
+
+        $count = count($tables);
+
+        return response()->json([
+            'message' => $count === 1 ? 'Analyzed 1 table.' : "Analyzed {$count} tables.",
+            'tables' => $count,
+        ]);
+    }
+
+    /**
      * Full schema for a database: every base table with its columns, plus the
      * foreign-key relationships between them. Powers the ER diagram.
      */
